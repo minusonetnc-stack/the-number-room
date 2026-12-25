@@ -1,0 +1,18 @@
+# Render Blueprint — free web service for the Number Safe Room relay.
+# In Render: New + -> Blueprint -> connect the GitHub repo that holds these
+# files. Render reads this file and creates the service.
+services:
+  - type: web
+    name: number-room-relay
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # Origins allowed to talk to the relay (comma-separated).
+      - key: ALLOWED_ORIGINS
+        value: https://minusonetnc-stack.github.io

@@ -317,7 +317,7 @@
         <div class="feathers">
           <h2>How the wipe works</h2>
           <ul>
-            <li><strong>Memory only.</strong> Messages live in this tab&rsquo;s memory and are never written to disk — no local storage, nothing saved.</li>
+            <li><strong>Encrypted before they leave.</strong> Messages are sealed in your browser with a key made from the room number. The relay only passes sealed blobs it can&rsquo;t read, keeps them in memory only, and never writes anything to disk.</li>
             <li><strong>Closing wipes.</strong> Close the tab or the browser and your copy is gone with it. That&rsquo;s the whole storage plan.</li>
             <li><strong>Panic wipe is for everyone.</strong> One tap clears the room on every screen in it, not just yours.</li>
             <li><strong>10 quiet minutes and it self-wipes.</strong> The countdown resets every time a message lands, so a real conversation never gets cut off mid-sentence.</li>
@@ -326,10 +326,9 @@
         </div>
 
         <p class="scope-note">
-          <strong>Try it:</strong> this build connects tabs and windows of this browser on this
-          device. Open it in a second tab, type the same number in both, and talk between them.
-          Putting two different phones in one room needs a relay server behind it — that&rsquo;s
-          the next build, not this one.
+          <strong>Any device, any browser:</strong> whoever types the same number lands in the
+          same room — phone to phone, no account, no app. The number itself never leaves your
+          browser; the relay only sees a hashed room id and sealed messages it can&rsquo;t open.
         </p>
       </section>
 
@@ -388,7 +387,7 @@
         <button class="send-btn" id="sendBtn" type="submit" disabled>Send</button>
       </form>
       <p class="room-foot">
-        Nothing here is saved. Close this tab and your copy is gone.
+        Sealed in your browser, nothing saved anywhere. Close this tab and your copy is gone.
         Panic wipe clears every screen in the room.
       </p>
     </main>
@@ -397,12 +396,29 @@
       (function () {
         "use strict";
 
+        /* ============================================================
+           RELAY CONFIG — after deploying the relay on Render, replace
+           this placeholder with your service URL, e.g.
+           "https://number-room-relay.onrender.com"  (no trailing slash)
+           ============================================================ */
+        var RELAY_URL = "https://REPLACE-WITH-YOUR-RENDER-SERVICE.onrender.com";
+
         var MIN_LEN = 4, MAX_LEN = 6;
         var IDLE_MS = 10 * 60 * 1000;
-        var COLORS = ["#e8a33d", "#4caf7d", "#5b9bd5", "#c77dbb", "#e0342b", "#3fc1c9", "#f2ede3", "#9bc53d"];
+        var PBKDF2_ITERATIONS = 600000;
+
+        function relayBase() {
+          // Local testing only: http://localhost:8000/?relay=http://127.0.0.1:8787
+          if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+            var override = new URLSearchParams(location.search).get("relay");
+            if (override) return override.replace(/\/+$/, "");
+          }
+          return RELAY_URL.replace(/\/+$/, "");
+        }
 
         /* ---------- Gate state ---------- */
         var entry = "";
+        var entering = false;
         var slotsEl = document.getElementById("slots");
         var statusEl = document.getElementById("padStatus");
         var enterBtn = document.getElementById("enterBtn");
@@ -432,7 +448,7 @@
             d.textContent = i < entry.length ? entry[i] : "·";
             slotsEl.appendChild(d);
           }
-          enterBtn.disabled = entry.length < MIN_LEN;
+          enterBtn.disabled = entering || entry.length < MIN_LEN;
           copyBtn.classList.toggle("hidden", entry.length < MIN_LEN);
           if (entry.length === 0) {
             statusEl.textContent = "Too short to be a phone number, on purpose.";
@@ -447,6 +463,7 @@
         }
 
         function pressKey(k) {
+          if (entering) return;
           if (k === "clear") entry = "";
           else if (k === "back") entry = entry.slice(0, -1);
           else if (entry.length < MAX_LEN) entry += k;
@@ -483,14 +500,65 @@
           }
         });
 
+        /* ---------- Crypto: the number never leaves this browser ----------
+           PBKDF2 stretches the number into 64 bytes: first half becomes the
+           AES-GCM key, second half is hashed into the room id the relay sees.
+           Guessing the number from the room id means paying the PBKDF2 cost
+           for every single guess. */
+        var subtle = window.crypto && window.crypto.subtle;
+        var encoder = new TextEncoder();
+        var decoder = new TextDecoder();
+
+        function bytesToHex(bytes) {
+          return Array.from(bytes, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+        }
+        function bytesToB64(bytes) {
+          var s = "";
+          for (var i = 0; i < bytes.length; i += 0x8000) {
+            s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          }
+          return btoa(s);
+        }
+        function b64ToBytes(b64) {
+          var s = atob(b64), out = new Uint8Array(s.length);
+          for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+          return out;
+        }
+
+        async function deriveRoom(number) {
+          var baseKey = await subtle.importKey("raw", encoder.encode(number), "PBKDF2", false, ["deriveBits"]);
+          var bits = await subtle.deriveBits(
+            { name: "PBKDF2", salt: encoder.encode("number-safe-room:v1"), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+            baseKey, 512
+          );
+          var all = new Uint8Array(bits);
+          var aesKey = await subtle.importKey("raw", all.slice(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]);
+          var roomHash = await subtle.digest("SHA-256", all.slice(32, 64));
+          return { aesKey: aesKey, roomId: bytesToHex(new Uint8Array(roomHash)) };
+        }
+
+        async function encryptText(text) {
+          var iv = window.crypto.getRandomValues(new Uint8Array(12));
+          var cipher = await subtle.encrypt({ name: "AES-GCM", iv: iv }, aesKey, encoder.encode(text));
+          return { iv: bytesToB64(iv), data: bytesToB64(new Uint8Array(cipher)) };
+        }
+
+        async function decryptBlob(blob) {
+          var plain = await subtle.decrypt(
+            { name: "AES-GCM", iv: b64ToBytes(blob.iv) }, aesKey, b64ToBytes(blob.data)
+          );
+          return decoder.decode(plain);
+        }
+
         /* ---------- Room state (memory only — never written to disk) ---------- */
-        var channel = null;
-        var myId = null, myColor = null, roomNumber = null, numberHidden = false;
-        var peers = {};            // id -> { seen: timestamp, color: dot colour }
-        var lastActivity = 0;      // the timer's startTime: set on entering, reset by every message
-        var heartbeatTimer = null, tickTimer = null;
-        var typingPeers = {};      // id -> expiry
-        var lastTypingSent = 0;
+        var source = null;           // EventSource to the relay
+        var myId = null, myColor = null, roomNumber = null, roomId = null, aesKey = null;
+        var numberHidden = false, connected = false, connectedOnce = false;
+        var participants = [];       // [{id, color}] as the relay sees the room
+        var lastActivity = 0;
+        var tickTimer = null, helloTimer = null;
+        var typingPeers = {};        // id -> expiry
+        var lastTypingSent = 0, sending = false, reconnectNoted = false;
 
         var messagesEl = document.getElementById("messages");
         var roomNumEl = document.getElementById("roomNum");
@@ -501,10 +569,6 @@
         var typingEl = document.getElementById("typingLine");
         var inputEl = document.getElementById("composerInput");
         var sendBtn = document.getElementById("sendBtn");
-
-        function broadcast(msg) {
-          if (channel) { try { channel.postMessage(msg); } catch (e) {} }
-        }
 
         function showNotice(text, calm) {
           noticeEl.textContent = text;
@@ -546,25 +610,18 @@
         }
 
         function renderPresence() {
-          var now = Date.now(), count = 1;
           rosterEl.innerHTML = "";
-          var me = document.createElement("span");
-          me.className = "dot me";
-          me.style.background = myColor || "#a8a29a";
-          me.title = "participant (you)";
-          rosterEl.appendChild(me);
-          for (var id in peers) {
-            if (now - peers[id].seen < 3500) {
-              count++;
-              var d = document.createElement("span");
-              d.className = "dot";
-              d.style.background = peers[id].color || "#a8a29a";
-              d.title = "participant";
-              rosterEl.appendChild(d);
-            } else delete peers[id];
-          }
-          presenceEl.textContent = count + " participant" + (count === 1 ? "" : "s") + " in the room";
-          return count;
+          participants.forEach(function (p) {
+            var d = document.createElement("span");
+            d.className = "dot" + (p.id === myId ? " me" : "");
+            d.style.background = p.color || "#a8a29a";
+            d.title = p.id === myId ? "participant (you)" : "participant";
+            rosterEl.appendChild(d);
+          });
+          presenceEl.textContent = connected
+            ? participants.length + " participant" + (participants.length === 1 ? "" : "s") + " in the room"
+            : "connecting…";
+          sendBtn.disabled = !connected || sending || inputEl.value.trim().length === 0;
         }
 
         function renderTimer() {
@@ -587,8 +644,26 @@
           typingEl.textContent = any ? "participant is typing…" : "";
         }
 
-        function enterRoom() {
-          if (entry.length < MIN_LEN) return;
+        function post(path, payload, keepalive) {
+          return fetch(relayBase() + path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            keepalive: !!keepalive,
+          });
+        }
+
+        function beacon(path, payload) {
+          // For tab-close: sendBeacon survives unload where fetch may not.
+          try {
+            var blob = new Blob([JSON.stringify(payload)], { type: "text/plain" });
+            if (navigator.sendBeacon && navigator.sendBeacon(relayBase() + path, blob)) return;
+          } catch (e) {}
+          post(path, payload, true).catch(function () {});
+        }
+
+        async function enterRoom() {
+          if (entering || entry.length < MIN_LEN) return;
           if (isObvious(entry)) {
             statusEl.textContent = "That one's taken — try another.";
             statusEl.className = "pad-status warn";
@@ -596,48 +671,70 @@
             setTimeout(renderSlots, 900);
             return;
           }
-          roomNumber = entry;
+          if (!subtle) {
+            showNotice("This browser can't do the encryption here — the room needs a secure (https) page in a current browser.", false);
+            return;
+          }
+          entering = true;
+          enterBtn.disabled = true;
+          enterBtn.textContent = "Making your key…";
+          var number = entry;
+          try {
+            var derived = await deriveRoom(number);
+          } catch (e) {
+            entering = false;
+            enterBtn.textContent = "Enter room";
+            renderSlots();
+            showNotice("Couldn't make the room key in this browser. Nothing was sent anywhere.", false);
+            return;
+          }
+          entering = false;
+          enterBtn.textContent = "Enter room";
+          roomNumber = number;
+          roomId = derived.roomId;
+          aesKey = derived.aesKey;
           entry = "";
-          myId = "p" + Math.random().toString(36).slice(2, 10);
-          myColor = COLORS[Math.floor(Math.random() * COLORS.length)];
-          peers = {}; typingPeers = {};
+          myId = myColor = null;
+          participants = []; typingPeers = {};
+          connected = connectedOnce = reconnectNoted = false;
           numberHidden = false;
           messagesEl.innerHTML =
             '<div class="empty-room" id="emptyRoom">' +
               '<p class="big">You&rsquo;re in.<br />Room <span class="mono">' + roomNumber + '</span></p>' +
               '<p>Everyone here is just <strong>participant</strong> — the colour dot is only so you can follow who&rsquo;s talking.</p>' +
-              '<p>Waiting on someone? Open this page in a second tab and type <span class="mono">' + roomNumber + '</span> there too. ' +
+              '<p>Tell someone the number and they can join from any phone or browser. ' +
               'Anything said before they arrive stays unseen — there&rsquo;s no history to catch up on.</p>' +
             '</div>';
           roomNumEl.textContent = roomNumber;
           lastActivity = Date.now();
           renderTimer();
-          renderPresence();
           typingEl.textContent = "";
           inputEl.value = "";
-          sendBtn.disabled = true;
-
-          if ("BroadcastChannel" in window) {
-            channel = new BroadcastChannel("number-safe-room:" + roomNumber);
-            channel.onmessage = onChannelMessage;
-          } else {
-            channel = null;
-            sysLine("this browser can't link tabs — you're in a solo room");
-          }
 
           gateView.classList.add("hidden");
           roomView.classList.remove("hidden");
           noticeEl.classList.add("hidden");
+          renderPresence();
+          sysLine("connecting to the relay… (a sleeping free relay can take up to a minute to wake)");
 
-          broadcast({ type: "join", id: myId, color: myColor });
-          heartbeatTimer = setInterval(function () {
-            broadcast({ type: "ping", id: myId, color: myColor });
-            renderPresence();
-            renderTyping();
-          }, 1000);
+          source = new EventSource(relayBase() + "/events?room=" + roomId);
+          source.addEventListener("hello", onHello);
+          source.addEventListener("presence", onPresence);
+          source.addEventListener("message", onRelayMessage);
+          source.addEventListener("typing", onTyping);
+          source.addEventListener("wipe", onWipe);
+          source.onerror = onSourceError;
+
+          // Render's free tier sleeps; give the first connect time to wake it.
+          helloTimer = setTimeout(function () {
+            if (!connectedOnce) {
+              exitRoom("Couldn't reach the relay, so the room never opened. Check your connection and try again — if this keeps happening, the relay may be down (or RELAY_URL in the page still points at the placeholder).", false);
+            }
+          }, 75000);
+
           tickTimer = setInterval(function () {
+            renderTyping();
             if (renderTimer() <= 0) {
-              broadcast({ type: "wipe", reason: "idle", id: myId });
               exitRoom("Room wiped — 10 quiet minutes ran out. Nothing was saved.", true);
             }
           }, 500);
@@ -645,49 +742,84 @@
           setTimeout(function () { inputEl.focus(); }, 60);
         }
 
-        function onChannelMessage(e) {
-          var m = e.data || {};
-          if (!m.id || m.id === myId) return;
-          if (m.type === "ping") {
-            peers[m.id] = { seen: Date.now(), color: m.color || (peers[m.id] && peers[m.id].color) };
-            renderPresence();
-          } else if (m.type === "join") {
-            peers[m.id] = { seen: Date.now(), color: m.color };
-            renderPresence();
-            sysLine("a participant joined");
-          } else if (m.type === "leave") {
-            delete peers[m.id];
-            delete typingPeers[m.id];
-            renderPresence();
-            renderTyping();
-            sysLine("a participant left — their copy went with them");
-          } else if (m.type === "msg") {
-            peers[m.id] = { seen: Date.now(), color: m.color || (peers[m.id] && peers[m.id].color) };
-            delete typingPeers[m.id];
-            lastActivity = Date.now();
-            renderTimer(); renderTyping();
-            addMessage(String(m.text || ""), m.color || "#a8a29a", false);
-          } else if (m.type === "typing") {
-            typingPeers[m.id] = Date.now() + 3000;
-            renderTyping();
-          } else if (m.type === "wipe") {
-            exitRoom(m.reason === "idle"
-              ? "Room wiped — 10 quiet minutes ran out. Nothing was saved."
-              : "Room wiped by a participant. Every screen cleared, nothing saved.", m.reason === "idle");
+        function onHello(e) {
+          var m = JSON.parse(e.data);
+          myId = m.id;
+          myColor = m.color;
+          participants = m.participants || [];
+          if (m.idleMs) IDLE_MS = m.idleMs;
+          connected = true;
+          reconnectNoted = false;
+          if (!connectedOnce) {
+            connectedOnce = true;
+            clearTimeout(helloTimer);
+            sysLine("connected — messages are encrypted in this browser before they leave");
+          } else {
+            sysLine("reconnected");
+          }
+          renderPresence();
+        }
+
+        function onPresence(e) {
+          var m = JSON.parse(e.data);
+          participants = m.participants || participants;
+          renderPresence();
+          if (m.participant && m.participant.id !== myId) {
+            sysLine(m.event === "join"
+              ? "a participant joined"
+              : "a participant left — their copy went with them");
           }
         }
 
+        async function onRelayMessage(e) {
+          var m = JSON.parse(e.data);
+          delete typingPeers[m.from];
+          lastActivity = Date.now();
+          renderTimer(); renderTyping();
+          try {
+            addMessage(await decryptBlob(m.blob), m.color || "#a8a29a", false);
+          } catch (err) {
+            sysLine("a message arrived that this browser couldn't decrypt");
+          }
+        }
+
+        function onTyping(e) {
+          var m = JSON.parse(e.data);
+          typingPeers[m.from] = Date.now() + 3000;
+          renderTyping();
+        }
+
+        function onWipe(e) {
+          var m = {};
+          try { m = JSON.parse(e.data); } catch (err) {}
+          exitRoom(m.reason === "idle"
+            ? "Room wiped — 10 quiet minutes ran out. Nothing was saved."
+            : "Room wiped by a participant. Every screen cleared, nothing saved.", m.reason === "idle");
+        }
+
+        function onSourceError() {
+          if (!source) return; // we closed it on purpose
+          connected = false;
+          renderPresence();
+          if (connectedOnce && !reconnectNoted) {
+            reconnectNoted = true;
+            sysLine("connection dropped — trying to reconnect…");
+          }
+          // EventSource retries on its own; the hello timer covers a dead relay.
+        }
+
         function teardown() {
-          if (heartbeatTimer) clearInterval(heartbeatTimer);
           if (tickTimer) clearInterval(tickTimer);
-          heartbeatTimer = tickTimer = null;
-          if (channel) { try { channel.close(); } catch (e) {} channel = null; }
-          /* The wipe itself: drop every reference to what was said. */
+          if (helloTimer) clearTimeout(helloTimer);
+          tickTimer = helloTimer = null;
+          if (source) { try { source.close(); } catch (e) {} source = null; }
+          /* The wipe itself: drop every reference to what was said and the key. */
           messagesEl.innerHTML = "";
           inputEl.value = "";
           typingEl.textContent = "";
-          peers = {}; typingPeers = {};
-          myId = myColor = roomNumber = null;
+          participants = []; typingPeers = {};
+          myId = myColor = roomNumber = roomId = aesKey = null;
+          connected = connectedOnce = false;
         }
 
         function exitRoom(notice, calm) {
@@ -703,12 +835,20 @@
         enterBtn.addEventListener("click", enterRoom);
 
         document.getElementById("leaveBtn").addEventListener("click", function () {
-          broadcast({ type: "leave", id: myId });
+          if (roomId && myId) beacon("/leave", { room: roomId, clientId: myId });
           exitRoom("You left. Your copy of the room is gone — anyone still in there keeps theirs until they leave, wipe, or the timer runs out.", true);
         });
 
-        document.getElementById("panicBtn").addEventListener("click", function () {
-          broadcast({ type: "wipe", reason: "panic", id: myId });
+        document.getElementById("panicBtn").addEventListener("click", async function () {
+          var payload = roomId && myId ? { room: roomId, clientId: myId } : null;
+          if (payload) {
+            try {
+              await Promise.race([
+                post("/panic", payload),
+                new Promise(function (resolve) { setTimeout(resolve, 3000); }),
+              ]);
+            } catch (e) { /* wipe locally regardless */ }
+          }
           exitRoom("Panic wipe done. The room was cleared on every screen in it, and nothing was saved anywhere.", false);
         });
 
@@ -718,13 +858,13 @@
         });
 
         inputEl.addEventListener("input", function () {
-          sendBtn.disabled = inputEl.value.trim().length === 0;
+          renderPresence(); // refreshes Send enabled state
           inputEl.style.height = "auto";
           inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + "px";
           var now = Date.now();
-          if (inputEl.value && now - lastTypingSent > 2000) {
+          if (connected && inputEl.value && now - lastTypingSent > 2000) {
             lastTypingSent = now;
-            broadcast({ type: "typing", id: myId });
+            post("/typing", { room: roomId, clientId: myId }).catch(function () {});
           }
         });
 
@@ -735,23 +875,37 @@
           }
         });
 
-        document.getElementById("composer").addEventListener("submit", function (e) {
+        document.getElementById("composer").addEventListener("submit", async function (e) {
           e.preventDefault();
           var text = inputEl.value.trim();
-          if (!text) return;
-          addMessage(text, myColor, true);
-          broadcast({ type: "msg", id: myId, color: myColor, text: text });
-          lastActivity = Date.now();
-          renderTimer();
-          inputEl.value = "";
-          inputEl.style.height = "auto";
-          sendBtn.disabled = true;
-          inputEl.focus();
+          if (!text || !connected || sending) return;
+          sending = true;
+          renderPresence();
+          try {
+            var blob = await encryptText(text);
+            var res = await post("/message", { room: roomId, clientId: myId, blob: blob });
+            if (res.status === 404 || res.status === 403) {
+              exitRoom("The room is gone — it was wiped or timed out. Nothing was saved.", true);
+              return;
+            }
+            if (!res.ok) throw new Error("relay said " + res.status);
+            addMessage(text, myColor, true);
+            lastActivity = Date.now();
+            renderTimer();
+            inputEl.value = "";
+            inputEl.style.height = "auto";
+          } catch (err) {
+            sysLine("couldn't reach the relay — your message wasn't sent, it's still in the box below");
+          } finally {
+            sending = false;
+            if (roomNumber) renderPresence();
+            inputEl.focus();
+          }
         });
 
         /* Closing the tab/browser: say goodbye if we can, then memory dies with the tab. */
         window.addEventListener("beforeunload", function () {
-          if (roomNumber) broadcast({ type: "leave", id: myId });
+          if (roomId && myId) beacon("/leave", { room: roomId, clientId: myId });
         });
 
         renderSlots();

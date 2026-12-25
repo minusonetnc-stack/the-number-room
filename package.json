@@ -1,0 +1,1 @@
+{"description":"RAM-only relay for Number Safe Room. Zero dependencies.","engines":{"node":">=18"},"main":"server.js","name":"number-room-relay","private":true,"scripts":{"start":"node server.js","test":"node test-relay.js"},"version":"1.0.0"}
