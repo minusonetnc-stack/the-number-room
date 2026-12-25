@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Number Safe Room</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; }
+      :root {
+        --bg: #000000;
+        --panel: #101010;
+        --panel-2: #171717;
+        --line: #2a2a2a;
+        --bone: #f2ede3;
+        --dim: #a8a29a;
+        --faint: #6f6a62;
+        --red: #e0342b;
+        --red-dark: #8f1d18;
+        --amber: #e8a33d;
+        --green: #4caf7d;
+      }
+      html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: hidden; overflow-x: clip; }
+      body {
+        background: var(--bg);
+        color: var(--bone);
+        font-family: "Inter", system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        min-height: 100dvh;
+      }
+      button { font-family: inherit; cursor: pointer; }
+      button:focus-visible, input:focus-visible, textarea:focus-visible {
+        outline: 2px solid var(--amber);
+        outline-offset: 2px;
+      }
+      .hidden { display: none !important; }
+
+      /* ---------- Gate ---------- */
+      .gate {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 28px 20px 48px;
+        display: grid;
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+        gap: 48px;
+        align-items: start;
+      }
+      .gate > * { min-width: 0; }
+      .kicker {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--red);
+        margin: 6px 0 14px;
+      }
+      h1 {
+        font-family: "Archivo Narrow", "Inter", sans-serif;
+        font-weight: 700;
+        font-size: clamp(42px, 6.5vw, 72px);
+        line-height: 0.98;
+        letter-spacing: 0.01em;
+        text-transform: uppercase;
+        margin: 0 0 18px;
+      }
+      h1 .accent { color: var(--red); }
+      .lede { font-size: 17px; line-height: 1.55; color: var(--dim); margin: 0 0 28px; max-width: 34em; }
+      .lede strong { color: var(--bone); font-weight: 600; }
+
+      .steps { list-style: none; margin: 0 0 30px; padding: 0; }
+      .steps li {
+        display: flex; gap: 14px; align-items: baseline;
+        padding: 12px 0; border-top: 1px dotted #3a3a3a;
+        font-size: 15px; line-height: 1.5; color: var(--dim);
+      }
+      .steps li:last-child { border-bottom: 1px dotted #3a3a3a; }
+      .steps .n {
+        font-family: "JetBrains Mono", monospace; font-weight: 700;
+        color: var(--red); font-size: 14px; flex: 0 0 22px;
+      }
+      .steps strong { color: var(--bone); font-weight: 600; }
+
+      .feathers { margin: 0 0 8px; }
+      .feathers h2 {
+        font-family: "Archivo Narrow", sans-serif; text-transform: uppercase;
+        letter-spacing: 0.06em; font-size: 19px; margin: 0 0 10px;
+      }
+      .feathers ul { margin: 0; padding: 0; list-style: none; }
+      .feathers li {
+        font-size: 14px; line-height: 1.55; color: var(--dim);
+        padding: 5px 0 5px 18px; position: relative;
+      }
+      .feathers li::before {
+        content: ""; position: absolute; left: 0; top: 13px;
+        width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+      }
+      .feathers strong { color: var(--bone); font-weight: 600; }
+      .scope-note {
+        margin-top: 22px; font-size: 13.5px; line-height: 1.6; color: var(--faint);
+        border-left: 3px solid var(--amber); padding: 4px 0 4px 14px; max-width: 36em;
+      }
+      .scope-note strong { color: var(--amber); font-weight: 600; }
+
+      .notice {
+        grid-column: 1 / -1;
+        border: 1px solid var(--red-dark); background: #1c0a09;
+        color: #f3c1bd; border-radius: 10px;
+        padding: 13px 16px; font-size: 15px; line-height: 1.5;
+      }
+      .notice.calm { border-color: #2c4a3a; background: #0a1710; color: #bfe3cf; }
+
+      /* Keypad card */
+      .pad-card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 24px 22px 22px;
+        position: sticky; top: 24px;
+        width: 100%; max-width: 100%; min-width: 0;
+      }
+      .pad-label {
+        font-family: "JetBrains Mono", monospace; font-size: 11.5px;
+        letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint);
+        text-align: center; margin: 0 0 14px;
+      }
+      .slots {
+        display: flex; justify-content: center; gap: 8px; margin: 0 auto 8px;
+        width: 100%; max-width: 320px;
+        min-height: 64px;
+      }
+      .slot {
+        flex: 1 1 0; min-width: 0; max-width: 44px; height: 60px; border-radius: 10px;
+        background: var(--panel-2); border: 1px solid var(--line);
+        display: flex; align-items: center; justify-content: center;
+        font-family: "JetBrains Mono", monospace; font-size: 30px; font-weight: 700;
+        color: var(--bone);
+      }
+      .slot.empty { color: #333; }
+      .slot.next { border-color: var(--red); }
+      .pad-status {
+        text-align: center; font-size: 13.5px; color: var(--dim);
+        min-height: 20px; margin: 4px 0 14px; line-height: 1.45;
+      }
+      .pad-status.warn { color: var(--amber); }
+      .keypad {
+        display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px;
+        width: 100%; max-width: 320px; margin: 0 auto;
+      }
+      .key {
+        height: 58px; min-width: 0; border-radius: 12px; border: 1px solid var(--line);
+        background: var(--panel-2); color: var(--bone);
+        font-family: "JetBrains Mono", monospace; font-size: 23px; font-weight: 700;
+        transition: background 0.08s, transform 0.08s;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+      .key:active { background: #262626; transform: scale(0.97); }
+      .key.util { font-size: 15px; color: var(--dim); font-family: "Inter", sans-serif; font-weight: 600; }
+      .enter-btn {
+        display: block; width: 100%; max-width: 320px; margin: 14px auto 0;
+        height: 56px; border: none; border-radius: 12px;
+        background: var(--red); color: #fff;
+        font-size: 17px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+        transition: opacity 0.15s, background 0.15s;
+      }
+      .enter-btn:disabled { background: #333; color: #777; cursor: not-allowed; }
+      .roll-row { display: flex; gap: 9px; max-width: 320px; margin: 10px auto 0; }
+      .roll-btn, .copy-btn {
+        flex: 1; min-width: 0; height: 46px; border-radius: 12px;
+        border: 1px solid var(--line); background: transparent; color: var(--bone);
+        font-size: 14.5px; font-weight: 600;
+      }
+      .roll-btn:active, .copy-btn:active { background: var(--panel-2); }
+      .pad-foot {
+        text-align: center; font-size: 12.5px; color: var(--faint);
+        line-height: 1.55; margin: 16px 4px 0;
+      }
+
+      /* ---------- Room ---------- */
+      .room {
+        width: 100%; max-width: 860px; margin: 0 auto; min-width: 0;
+        display: flex; flex-direction: column;
+        height: 100dvh;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      .room-bar {
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        padding: 14px 16px 12px; border-bottom: 1px solid var(--line);
+      }
+      .room-id { display: flex; align-items: baseline; gap: 10px; margin-right: auto; min-width: 0; }
+      .room-num {
+        font-family: "JetBrains Mono", monospace; font-size: 24px; font-weight: 700;
+        background: none; border: none; color: var(--bone); padding: 6px 2px; min-height: 40px;
+        letter-spacing: 0.08em;
+      }
+      .room-sub { font-size: 13px; color: var(--dim); white-space: nowrap; }
+      .roster { display: flex; align-items: center; gap: 5px; }
+      .roster .dot { width: 11px; height: 11px; flex-basis: 11px; border: 1px solid rgba(255,255,255,0.25); }
+      .roster .dot.me { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--bone); }
+      .timer-pill {
+        font-family: "JetBrains Mono", monospace; font-size: 14px; font-weight: 700;
+        border: 1px solid var(--line); border-radius: 999px; padding: 8px 13px;
+        color: var(--bone); background: var(--panel);
+      }
+      .timer-pill.low { color: var(--amber); border-color: var(--amber); }
+      .leave-btn {
+        height: 40px; padding: 0 16px; border-radius: 999px;
+        border: 1px solid var(--line); background: transparent; color: var(--bone);
+        font-size: 14px; font-weight: 600;
+      }
+      .panic-btn {
+        height: 40px; padding: 0 16px; border-radius: 999px;
+        border: none; background: var(--red); color: #fff;
+        font-size: 14px; font-weight: 800; letter-spacing: 0.03em; text-transform: uppercase;
+      }
+      .panic-btn:active { background: var(--red-dark); }
+      .timer-track { height: 3px; background: #1d1d1d; }
+      .timer-fill { height: 100%; background: var(--green); width: 100%; transition: width 0.5s linear, background 0.5s; }
+      .timer-fill.low { background: var(--amber); }
+
+      .messages {
+        flex: 1; overflow-y: auto; padding: 20px 16px 12px;
+        display: flex; flex-direction: column; gap: 14px;
+      }
+      .empty-room {
+        margin: auto; text-align: center; max-width: 30em; padding: 24px 8px;
+      }
+      .empty-room .big {
+        font-family: "Archivo Narrow", sans-serif; text-transform: uppercase;
+        font-size: 30px; font-weight: 700; line-height: 1.1; margin: 0 0 12px;
+      }
+      .empty-room p { color: var(--dim); font-size: 15px; line-height: 1.6; margin: 0 0 8px; }
+      .empty-room .mono { font-family: "JetBrains Mono", monospace; color: var(--bone); font-weight: 700; }
+      .sys-line {
+        text-align: center; font-size: 12.5px; color: var(--faint);
+        font-family: "JetBrains Mono", monospace; letter-spacing: 0.02em;
+      }
+      .msg { max-width: 78%; display: flex; flex-direction: column; gap: 4px; }
+      .msg.mine { align-self: flex-end; align-items: flex-end; }
+      .msg.theirs { align-self: flex-start; align-items: flex-start; }
+      .msg-who {
+        font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 6px;
+        font-family: "JetBrains Mono", monospace;
+      }
+      .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px; }
+      .bubble {
+        padding: 11px 15px; border-radius: 16px; font-size: 16px; line-height: 1.5;
+        word-wrap: break-word; overflow-wrap: anywhere; white-space: pre-wrap;
+      }
+      .msg.mine .bubble { background: var(--red); color: #fff; border-bottom-right-radius: 5px; }
+      .msg.theirs .bubble { background: var(--panel-2); color: var(--bone); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
+
+      .typing-line {
+        min-height: 22px; padding: 0 18px; font-size: 13px; color: var(--faint);
+        font-style: italic;
+      }
+      .composer {
+        display: flex; gap: 10px; align-items: flex-end;
+        padding: 8px 16px 16px; border-top: 1px solid var(--line);
+      }
+      .composer textarea {
+        flex: 1; min-width: 0; resize: none; max-height: 120px; min-height: 48px;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+        color: var(--bone); font-family: inherit; font-size: 16px; line-height: 1.45;
+        padding: 12px 15px;
+      }
+      .composer textarea::placeholder { color: var(--faint); }
+      .send-btn {
+        height: 48px; padding: 0 22px; border: none; border-radius: 14px;
+        background: var(--bone); color: #000; font-size: 15px; font-weight: 800;
+      }
+      .send-btn:disabled { background: #333; color: #777; cursor: not-allowed; }
+      .room-foot {
+        text-align: center; font-size: 12px; color: var(--faint);
+        padding: 0 16px 12px; line-height: 1.5;
+      }
+
+      @media (max-width: 760px) {
+        .gate { grid-template-columns: minmax(0, 1fr); gap: 30px; padding: 22px 16px 44px; }
+        .pad-card { position: static; order: -1; }
+        .slot { max-width: 40px; height: 56px; font-size: 27px; }
+        .msg { max-width: 86%; }
+        .room-num { font-size: 20px; }
+        .room-sub { display: none; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * { transition: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+
+    <!-- ============ GATE ============ -->
+    <main class="gate" id="gateView">
+      <div class="notice hidden" id="gateNotice" role="status"></div>
+
+      <section aria-label="How it works">
+        <p class="kicker">No account · No name · No history</p>
+        <h1>Type a number.<br />That&rsquo;s <span class="accent">the room.</span></h1>
+        <p class="lede">
+          Pick <strong>4 to 6 digits</strong> and you&rsquo;ve made a room. Tell someone the
+          number, they type the same one, and you&rsquo;re both in. Nobody picks a username —
+          in here, everybody is just <strong>participant</strong>.
+        </p>
+
+        <ol class="steps">
+          <li><span class="n">01</span><span><strong>Type a number</strong> — typing it names the room and creates it in the same move. There&rsquo;s no sign-up and no link to lose.</span></li>
+          <li><span class="n">02</span><span><strong>Share it out loud.</strong> Whoever has the number can walk in. Whoever doesn&rsquo;t, can&rsquo;t.</span></li>
+          <li><span class="n">03</span><span><strong>Talk, then it&rsquo;s gone.</strong> Leave, hit panic wipe, or let the 10-minute timer run out — the room and everything said in it disappear.</span></li>
+        </ol>
+
+        <div class="feathers">
+          <h2>How the wipe works</h2>
+          <ul>
+            <li><strong>Memory only.</strong> Messages live in this tab&rsquo;s memory and are never written to disk — no local storage, nothing saved.</li>
+            <li><strong>Closing wipes.</strong> Close the tab or the browser and your copy is gone with it. That&rsquo;s the whole storage plan.</li>
+            <li><strong>Panic wipe is for everyone.</strong> One tap clears the room on every screen in it, not just yours.</li>
+            <li><strong>10 quiet minutes and it self-wipes.</strong> The countdown resets every time a message lands, so a real conversation never gets cut off mid-sentence.</li>
+            <li><strong>Late joiners see nothing old.</strong> There&rsquo;s no history to load — you only see what&rsquo;s said after you walk in.</li>
+          </ul>
+        </div>
+
+        <p class="scope-note">
+          <strong>Try it:</strong> this build connects tabs and windows of this browser on this
+          device. Open it in a second tab, type the same number in both, and talk between them.
+          Putting two different phones in one room needs a relay server behind it — that&rsquo;s
+          the next build, not this one.
+        </p>
+      </section>
+
+      <section class="pad-card" aria-label="Room number keypad">
+        <p class="pad-label">Room number · 4–6 digits</p>
+        <div class="slots" id="slots" aria-hidden="true"></div>
+        <p class="pad-status" id="padStatus" role="status">Too short to be a phone number, on purpose.</p>
+
+        <div class="keypad" id="keypad">
+          <button class="key" data-k="1" aria-label="1">1</button>
+          <button class="key" data-k="2" aria-label="2">2</button>
+          <button class="key" data-k="3" aria-label="3">3</button>
+          <button class="key" data-k="4" aria-label="4">4</button>
+          <button class="key" data-k="5" aria-label="5">5</button>
+          <button class="key" data-k="6" aria-label="6">6</button>
+          <button class="key" data-k="7" aria-label="7">7</button>
+          <button class="key" data-k="8" aria-label="8">8</button>
+          <button class="key" data-k="9" aria-label="9">9</button>
+          <button class="key util" data-k="clear">Clear</button>
+          <button class="key" data-k="0" aria-label="0">0</button>
+          <button class="key util" data-k="back" aria-label="Backspace">&#9003;</button>
+        </div>
+
+        <button class="enter-btn" id="enterBtn" disabled>Enter room</button>
+        <div class="roll-row">
+          <button class="roll-btn" id="rollBtn">&#127922; Roll one for me</button>
+          <button class="copy-btn hidden" id="copyBtn">Copy number</button>
+        </div>
+        <p class="pad-foot">
+          Don&rsquo;t use a birthday or anything tied to you.
+          A rolled number belongs to nobody — that&rsquo;s the point.
+        </p>
+      </section>
+    </main>
+
+    <!-- ============ ROOM ============ -->
+    <main class="room hidden" id="roomView" aria-label="Safe room">
+      <div class="room-bar">
+        <div class="room-id">
+          <button class="room-num" id="roomNum" title="Tap to hide or show the number" aria-label="Room number, tap to hide or show"></button>
+          <span class="roster" id="roster" role="img" aria-label="Participants in the room, shown as colour dots"></span>
+          <span class="room-sub" id="presenceLine">1 participant</span>
+        </div>
+        <span class="timer-pill" id="timerPill" title="Time until the room wipes itself if it goes quiet">10:00</span>
+        <button class="leave-btn" id="leaveBtn">Leave</button>
+        <button class="panic-btn" id="panicBtn">Panic wipe</button>
+      </div>
+      <div class="timer-track"><div class="timer-fill" id="timerFill"></div></div>
+
+      <div class="messages" id="messages" aria-live="polite"></div>
+      <p class="typing-line" id="typingLine"></p>
+
+      <form class="composer" id="composer">
+        <textarea id="composerInput" rows="1" maxlength="500"
+          placeholder="Say it as participant&hellip;" aria-label="Message"></textarea>
+        <button class="send-btn" id="sendBtn" type="submit" disabled>Send</button>
+      </form>
+      <p class="room-foot">
+        Nothing here is saved. Close this tab and your copy is gone.
+        Panic wipe clears every screen in the room.
+      </p>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var MIN_LEN = 4, MAX_LEN = 6;
+        var IDLE_MS = 10 * 60 * 1000;
+        var COLORS = ["#e8a33d", "#4caf7d", "#5b9bd5", "#c77dbb", "#e0342b", "#3fc1c9", "#f2ede3", "#9bc53d"];
+
+        /* ---------- Gate state ---------- */
+        var entry = "";
+        var slotsEl = document.getElementById("slots");
+        var statusEl = document.getElementById("padStatus");
+        var enterBtn = document.getElementById("enterBtn");
+        var copyBtn = document.getElementById("copyBtn");
+        var gateView = document.getElementById("gateView");
+        var roomView = document.getElementById("roomView");
+        var noticeEl = document.getElementById("gateNotice");
+
+        function isObvious(num) {
+          if (/^(\d)\1+$/.test(num)) return true;                       // 1111, 000000
+          var asc = "0123456789", desc = "9876543210";
+          if (asc.indexOf(num) !== -1 || desc.indexOf(num) !== -1) return true; // 1234, 4321
+          if (num.length === 4) {
+            var y = parseInt(num, 10);
+            if (y >= 1900 && y <= 2029) return true;                   // birth years
+            if (num.slice(0, 2) === num.slice(2)) return true;         // 1212, 2525
+          }
+          if (num.length === 6 && num.slice(0, 3) === num.slice(3)) return true; // 123123
+          return false;
+        }
+
+        function renderSlots() {
+          slotsEl.innerHTML = "";
+          for (var i = 0; i < MAX_LEN; i++) {
+            var d = document.createElement("div");
+            d.className = "slot" + (i < entry.length ? "" : " empty") + (i === entry.length ? " next" : "");
+            d.textContent = i < entry.length ? entry[i] : "·";
+            slotsEl.appendChild(d);
+          }
+          enterBtn.disabled = entry.length < MIN_LEN;
+          copyBtn.classList.toggle("hidden", entry.length < MIN_LEN);
+          if (entry.length === 0) {
+            statusEl.textContent = "Too short to be a phone number, on purpose.";
+            statusEl.className = "pad-status";
+          } else if (entry.length < MIN_LEN) {
+            statusEl.textContent = (MIN_LEN - entry.length) + " more digit" + (MIN_LEN - entry.length === 1 ? "" : "s") + " minimum.";
+            statusEl.className = "pad-status";
+          } else {
+            statusEl.textContent = "Room " + entry + " — enter when ready, or keep typing up to 6.";
+            statusEl.className = "pad-status";
+          }
+        }
+
+        function pressKey(k) {
+          if (k === "clear") entry = "";
+          else if (k === "back") entry = entry.slice(0, -1);
+          else if (entry.length < MAX_LEN) entry += k;
+          renderSlots();
+        }
+
+        document.getElementById("keypad").addEventListener("click", function (e) {
+          var btn = e.target.closest("[data-k]");
+          if (btn) pressKey(btn.getAttribute("data-k"));
+        });
+
+        document.addEventListener("keydown", function (e) {
+          if (!roomView.classList.contains("hidden")) return;
+          if (/^[0-9]$/.test(e.key)) pressKey(e.key);
+          else if (e.key === "Backspace") pressKey("back");
+          else if (e.key === "Enter" && entry.length >= MIN_LEN) enterRoom();
+        });
+
+        document.getElementById("rollBtn").addEventListener("click", function () {
+          var n;
+          do {
+            n = "";
+            for (var i = 0; i < 6; i++) n += Math.floor(Math.random() * 10);
+          } while (isObvious(n));
+          entry = n;
+          renderSlots();
+          statusEl.textContent = "Rolled " + n + " — tell it to whoever's joining, then enter.";
+        });
+
+        copyBtn.addEventListener("click", function () {
+          var done = function () { copyBtn.textContent = "Copied"; setTimeout(function () { copyBtn.textContent = "Copy number"; }, 1600); };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(entry).then(done, function () {});
+          }
+        });
+
+        /* ---------- Room state (memory only — never written to disk) ---------- */
+        var channel = null;
+        var myId = null, myColor = null, roomNumber = null, numberHidden = false;
+        var peers = {};            // id -> { seen: timestamp, color: dot colour }
+        var lastActivity = 0;      // the timer's startTime: set on entering, reset by every message
+        var heartbeatTimer = null, tickTimer = null;
+        var typingPeers = {};      // id -> expiry
+        var lastTypingSent = 0;
+
+        var messagesEl = document.getElementById("messages");
+        var roomNumEl = document.getElementById("roomNum");
+        var presenceEl = document.getElementById("presenceLine");
+        var rosterEl = document.getElementById("roster");
+        var timerPill = document.getElementById("timerPill");
+        var timerFill = document.getElementById("timerFill");
+        var typingEl = document.getElementById("typingLine");
+        var inputEl = document.getElementById("composerInput");
+        var sendBtn = document.getElementById("sendBtn");
+
+        function broadcast(msg) {
+          if (channel) { try { channel.postMessage(msg); } catch (e) {} }
+        }
+
+        function showNotice(text, calm) {
+          noticeEl.textContent = text;
+          noticeEl.className = "notice" + (calm ? " calm" : "");
+          noticeEl.classList.remove("hidden");
+        }
+
+        function sysLine(text) {
+          var d = document.createElement("div");
+          d.className = "sys-line";
+          d.textContent = text;
+          messagesEl.appendChild(d);
+          scrollMessages();
+        }
+
+        function scrollMessages() {
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+
+        function addMessage(text, color, mine) {
+          var empty = document.getElementById("emptyRoom");
+          if (empty) empty.remove();
+          var wrap = document.createElement("div");
+          wrap.className = "msg " + (mine ? "mine" : "theirs");
+          var who = document.createElement("div");
+          who.className = "msg-who";
+          var dot = document.createElement("span");
+          dot.className = "dot";
+          dot.style.background = color;
+          who.appendChild(dot);
+          who.appendChild(document.createTextNode(mine ? "participant (you)" : "participant"));
+          var bubble = document.createElement("div");
+          bubble.className = "bubble";
+          bubble.textContent = text;
+          wrap.appendChild(who);
+          wrap.appendChild(bubble);
+          messagesEl.appendChild(wrap);
+          scrollMessages();
+        }
+
+        function renderPresence() {
+          var now = Date.now(), count = 1;
+          rosterEl.innerHTML = "";
+          var me = document.createElement("span");
+          me.className = "dot me";
+          me.style.background = myColor || "#a8a29a";
+          me.title = "participant (you)";
+          rosterEl.appendChild(me);
+          for (var id in peers) {
+            if (now - peers[id].seen < 3500) {
+              count++;
+              var d = document.createElement("span");
+              d.className = "dot";
+              d.style.background = peers[id].color || "#a8a29a";
+              d.title = "participant";
+              rosterEl.appendChild(d);
+            } else delete peers[id];
+          }
+          presenceEl.textContent = count + " participant" + (count === 1 ? "" : "s") + " in the room";
+          return count;
+        }
+
+        function renderTimer() {
+          var left = Math.max(0, IDLE_MS - (Date.now() - lastActivity));
+          var s = Math.ceil(left / 1000);
+          var mm = Math.floor(s / 60), ss = s % 60;
+          timerPill.textContent = mm + ":" + (ss < 10 ? "0" : "") + ss;
+          var low = left < 60000;
+          timerPill.classList.toggle("low", low);
+          timerFill.classList.toggle("low", low);
+          timerFill.style.width = (left / IDLE_MS * 100) + "%";
+          return left;
+        }
+
+        function renderTyping() {
+          var now = Date.now(), any = false;
+          for (var id in typingPeers) {
+            if (typingPeers[id] > now) any = true; else delete typingPeers[id];
+          }
+          typingEl.textContent = any ? "participant is typing…" : "";
+        }
+
+        function enterRoom() {
+          if (entry.length < MIN_LEN) return;
+          if (isObvious(entry)) {
+            statusEl.textContent = "That one's taken — try another.";
+            statusEl.className = "pad-status warn";
+            entry = "";
+            setTimeout(renderSlots, 900);
+            return;
+          }
+          roomNumber = entry;
+          entry = "";
+          myId = "p" + Math.random().toString(36).slice(2, 10);
+          myColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+          peers = {}; typingPeers = {};
+          numberHidden = false;
+          messagesEl.innerHTML =
+            '<div class="empty-room" id="emptyRoom">' +
+              '<p class="big">You&rsquo;re in.<br />Room <span class="mono">' + roomNumber + '</span></p>' +
+              '<p>Everyone here is just <strong>participant</strong> — the colour dot is only so you can follow who&rsquo;s talking.</p>' +
+              '<p>Waiting on someone? Open this page in a second tab and type <span class="mono">' + roomNumber + '</span> there too. ' +
+              'Anything said before they arrive stays unseen — there&rsquo;s no history to catch up on.</p>' +
+            '</div>';
+          roomNumEl.textContent = roomNumber;
+          lastActivity = Date.now();
+          renderTimer();
+          renderPresence();
+          typingEl.textContent = "";
+          inputEl.value = "";
+          sendBtn.disabled = true;
+
+          if ("BroadcastChannel" in window) {
+            channel = new BroadcastChannel("number-safe-room:" + roomNumber);
+            channel.onmessage = onChannelMessage;
+          } else {
+            channel = null;
+            sysLine("this browser can't link tabs — you're in a solo room");
+          }
+
+          gateView.classList.add("hidden");
+          roomView.classList.remove("hidden");
+          noticeEl.classList.add("hidden");
+
+          broadcast({ type: "join", id: myId, color: myColor });
+          heartbeatTimer = setInterval(function () {
+            broadcast({ type: "ping", id: myId, color: myColor });
+            renderPresence();
+            renderTyping();
+          }, 1000);
+          tickTimer = setInterval(function () {
+            if (renderTimer() <= 0) {
+              broadcast({ type: "wipe", reason: "idle", id: myId });
+              exitRoom("Room wiped — 10 quiet minutes ran out. Nothing was saved.", true);
+            }
+          }, 500);
+
+          setTimeout(function () { inputEl.focus(); }, 60);
+        }
+
+        function onChannelMessage(e) {
+          var m = e.data || {};
+          if (!m.id || m.id === myId) return;
+          if (m.type === "ping") {
+            peers[m.id] = { seen: Date.now(), color: m.color || (peers[m.id] && peers[m.id].color) };
+            renderPresence();
+          } else if (m.type === "join") {
+            peers[m.id] = { seen: Date.now(), color: m.color };
+            renderPresence();
+            sysLine("a participant joined");
+          } else if (m.type === "leave") {
+            delete peers[m.id];
+            delete typingPeers[m.id];
+            renderPresence();
+            renderTyping();
+            sysLine("a participant left — their copy went with them");
+          } else if (m.type === "msg") {
+            peers[m.id] = { seen: Date.now(), color: m.color || (peers[m.id] && peers[m.id].color) };
+            delete typingPeers[m.id];
+            lastActivity = Date.now();
+            renderTimer(); renderTyping();
+            addMessage(String(m.text || ""), m.color || "#a8a29a", false);
+          } else if (m.type === "typing") {
+            typingPeers[m.id] = Date.now() + 3000;
+            renderTyping();
+          } else if (m.type === "wipe") {
+            exitRoom(m.reason === "idle"
+              ? "Room wiped — 10 quiet minutes ran out. Nothing was saved."
+              : "Room wiped by a participant. Every screen cleared, nothing saved.", m.reason === "idle");
+          }
+        }
+
+        function teardown() {
+          if (heartbeatTimer) clearInterval(heartbeatTimer);
+          if (tickTimer) clearInterval(tickTimer);
+          heartbeatTimer = tickTimer = null;
+          if (channel) { try { channel.close(); } catch (e) {} channel = null; }
+          /* The wipe itself: drop every reference to what was said. */
+          messagesEl.innerHTML = "";
+          inputEl.value = "";
+          typingEl.textContent = "";
+          peers = {}; typingPeers = {};
+          myId = myColor = roomNumber = null;
+        }
+
+        function exitRoom(notice, calm) {
+          teardown();
+          roomView.classList.add("hidden");
+          gateView.classList.remove("hidden");
+          entry = "";
+          renderSlots();
+          if (notice) showNotice(notice, calm);
+          window.scrollTo(0, 0);
+        }
+
+        enterBtn.addEventListener("click", enterRoom);
+
+        document.getElementById("leaveBtn").addEventListener("click", function () {
+          broadcast({ type: "leave", id: myId });
+          exitRoom("You left. Your copy of the room is gone — anyone still in there keeps theirs until they leave, wipe, or the timer runs out.", true);
+        });
+
+        document.getElementById("panicBtn").addEventListener("click", function () {
+          broadcast({ type: "wipe", reason: "panic", id: myId });
+          exitRoom("Panic wipe done. The room was cleared on every screen in it, and nothing was saved anywhere.", false);
+        });
+
+        roomNumEl.addEventListener("click", function () {
+          numberHidden = !numberHidden;
+          roomNumEl.textContent = numberHidden ? "••••••".slice(0, roomNumber.length) : roomNumber;
+        });
+
+        inputEl.addEventListener("input", function () {
+          sendBtn.disabled = inputEl.value.trim().length === 0;
+          inputEl.style.height = "auto";
+          inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + "px";
+          var now = Date.now();
+          if (inputEl.value && now - lastTypingSent > 2000) {
+            lastTypingSent = now;
+            broadcast({ type: "typing", id: myId });
+          }
+        });
+
+        inputEl.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            document.getElementById("composer").requestSubmit();
+          }
+        });
+
+        document.getElementById("composer").addEventListener("submit", function (e) {
+          e.preventDefault();
+          var text = inputEl.value.trim();
+          if (!text) return;
+          addMessage(text, myColor, true);
+          broadcast({ type: "msg", id: myId, color: myColor, text: text });
+          lastActivity = Date.now();
+          renderTimer();
+          inputEl.value = "";
+          inputEl.style.height = "auto";
+          sendBtn.disabled = true;
+          inputEl.focus();
+        });
+
+        /* Closing the tab/browser: say goodbye if we can, then memory dies with the tab. */
+        window.addEventListener("beforeunload", function () {
+          if (roomNumber) broadcast({ type: "leave", id: myId });
+        });
+
+        renderSlots();
+      })();
+    </script>
+  </body>
+</html>
